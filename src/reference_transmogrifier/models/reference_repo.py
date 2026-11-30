@@ -639,39 +639,39 @@ class Node(BaseModel):
     ) -> Self:
         """Generate Node object from ironic inspector data and known external data."""
 
-        socket_count = len(idata.dmi.cpu)
-        core_count = sum([c.core_count for c in idata.dmi.cpu])
-        thread_count = sum([c.thread_count for c in idata.dmi.cpu])
+        socket_count = len(idata.plugin_data.dmi.cpu)
+        core_count = sum([c.core_count for c in idata.plugin_data.dmi.cpu])
+        thread_count = sum([c.thread_count for c in idata.plugin_data.dmi.cpu])
         arch = Architecture(
-            platform_type=idata.cpu_arch,
+            platform_type=idata.inventory.cpu.architecture,
             smp_size=socket_count,
             smt_size=thread_count,
         )
         bios = Bios(
-            vendor=idata.dmi.bios.vendor,
-            version=idata.dmi.bios.version,
-            release_date=idata.dmi.bios.release_date,
+            vendor=idata.plugin_data.dmi.bios.vendor,
+            version=idata.plugin_data.dmi.bios.version,
+            release_date=idata.plugin_data.dmi.bios.release_date,
         )
         chassis = Chassis(
             name=idata.inventory.system_vendor.product_name,
             manufacturer=idata.inventory.system_vendor.manufacturer,
             serial=idata.inventory.system_vendor.serial_number,
         )
-        fpga = cls.find_fpga_from_pci(idata.pci_devices)
-        gpu = cls.find_gpu_from_pci(idata.pci_devices)
+        fpga = cls.find_fpga_from_pci(idata.plugin_data.pci_devices)
+        gpu = cls.find_gpu_from_pci(idata.plugin_data.pci_devices)
         main_memory = MainMemory(
-            ram_size=idata.extra.memory.total_size_bytes,
-            humanized_ram_size=f"{idata.extra.memory.total_size_gib} GiB",
+            ram_size=idata.plugin_data.extra.memory.total_size_bytes,
+            humanized_ram_size=f"{idata.plugin_data.extra.memory.total_size_gib} GiB",
         )
         monitoring = Monitoring(wattmeter=False)
         
         boot_mode = idata.inventory.boot.current_boot_mode if idata.inventory.boot else None
 
-        network_adapters = cls.find_network_adapters(idata.extra.network)
+        network_adapters = cls.find_network_adapters(idata.plugin_data.extra.network)
         infiniband = any(nic.interface == "InfiniBand" for nic in network_adapters)
-        processor = cls.find_processor_info(idata.dmi.cpu, idata.extra.cpu)
+        processor = cls.find_processor_info(idata.plugin_data.dmi.cpu, idata.plugin_data.extra.cpu)
         storage_devices = cls.find_storage_devices(
-            idata.inventory.disks, idata.extra.disk
+            idata.inventory.disks, idata.plugin_data.extra.disk
         )
         placement = Placement(
             node=blazar_data.placement_node,

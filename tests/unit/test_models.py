@@ -23,7 +23,8 @@ class ReferenceRepoNode(base.BaseTestCase):
         reference_repo.Node.model_validate(self.reference_node_json)
 
     def test_find_gpus(self):
-        pci_device_json = self.ironic_inspector_node_json.get("pci_devices")
+        pci_device_json = self.ironic_inspector_node_json.get(
+            "plugin_data").get("pci_devices")
         pci_list = [inspector.pci.PciDevice(**p) for p in pci_device_json]
         gpus_model = reference_repo.Node.find_gpu_from_pci(pci_list)
 
@@ -179,7 +180,8 @@ class ReferenceRepoNode(base.BaseTestCase):
         )
 
         cpu_model = reference_repo.Node.find_processor_info(
-            inspection_model.dmi.cpu, inspection_model.extra.cpu
+            inspection_model.plugin_data.dmi.cpu,
+            inspection_model.plugin_data.extra.cpu,
         )
 
         self.assertEqual(32768, cpu_model.cache_l1i)
@@ -191,7 +193,7 @@ class ReferenceRepoNode(base.BaseTestCase):
             self.ironic_inspector_node_json
         )
         nic_list = reference_repo.Node.find_network_adapters(
-            inspection_model.extra.network
+            inspection_model.plugin_data.extra.network
         )
         for n in nic_list:
             print(n.model_dump_json(indent=2))
@@ -226,7 +228,8 @@ class ReferenceRepoNode(base.BaseTestCase):
             self.ironic_inspector_node_json
         )
         disk_list = reference_repo.Node.find_storage_devices(
-            inspection_model.inventory.disks, inspection_model.extra.disk
+            inspection_model.inventory.disks,
+            inspection_model.plugin_data.extra.disk,
         )
 
     def test_storage_serial_from_inventory(self):
