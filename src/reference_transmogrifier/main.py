@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 import openstack
 from git import Repo
 from github import Github
-from openstack.exceptions import BadRequestException, NotFoundException
+from openstack.exceptions import NotFoundException
 from pydantic import ValidationError
 
 from reference_transmogrifier import reference_api
@@ -207,10 +207,8 @@ def main():
 
         # For each node, get the inspection data from ironic_inspector
         try:
-            inspection_dict = conn.baremetal_introspection.get_introspection_data(
-                introspection=node.id, processed=True
-            )
-        except (BadRequestException, NotFoundException):
+            inspection_dict = conn.baremetal.get_node_inventory(node.id)
+        except NotFoundException:
             print(f"{node.id}:{node.name}: missing inspection data - skipping")
             continue
 

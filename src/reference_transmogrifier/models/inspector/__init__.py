@@ -10,8 +10,7 @@ from reference_transmogrifier.models.inspector import (
 )
 
 
-class InspectorResult(BaseModel):
-    inventory: inventory.Inventory
+class PluginData(BaseModel):
     root_disk: Optional[dict] = None
     boot_interface: str
     configuration: dict
@@ -19,10 +18,11 @@ class InspectorResult(BaseModel):
     dmi: dmi.DMI
     numa_topology: dict
     all_interfaces: dict
-    interfaces: dict
     macs: List[str]
     local_gb: int
-    cpus: int
-    cpu_arch: str
-    memory_mb: Optional[int] = None
     extra: extra_hardware.InspectorExtraHardware
+
+class InspectorResult(BaseModel):
+    """Result via ironic, rather than inspector API"""
+    inventory: inventory.Inventory
+    plugin_data: PluginData
