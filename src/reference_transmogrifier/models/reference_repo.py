@@ -418,11 +418,23 @@ class FPGA(BaseModel):
     board_vendor: NormalizedManufacturer
 
 
+class GpuDevice(BaseModel):
+    """One GPU model in a node, and how many of it the node has."""
+
+    model: Optional[str] = None
+    vendor: Optional[NormalizedManufacturer] = None
+    count: int
+
+
 class GPU(BaseModel):
     gpu: bool = False
+    # Total GPUs of every model.
     gpu_count: Optional[int] = None
+    # Deprecated: read `devices`. Each model in `devices`, joined by ", ".
     gpu_model: Optional[str] = None
-    gpu_vendor: Optional[NormalizedManufacturer] = None
+    # Deprecated: read `devices`. Each vendor in `devices` once, joined by ", ".
+    gpu_vendor: Optional[str] = None
+    devices: Optional[list[GpuDevice]] = None
 
 
 class VmFlavorGpu(BaseModel):
@@ -492,7 +504,11 @@ class Node(BaseModel):
 
     @classmethod
     def find_gpu_from_pci(cls, data: list[inspector.pci.PciDevice]) -> GPU:
-        """Find all PCIe devices of the "display" class type, excluding ones that aren't GPUs."""
+        """Find all PCIe devices of the "display" class type, excluding ones that aren't GPUs.
+
+        GPUs with the same PCI vendor and product ID share one entry in `devices`,
+        sorted by model name.
+        """
         pci_class = inspector.pci.KnownPciClassEnum.display_controller
         gpus = [
             d
@@ -503,13 +519,34 @@ class Node(BaseModel):
         if not gpus:
             return GPU(gpu=False)
 
+        gpus_by_id: dict[tuple[str, str], list[inspector.pci.PciDevice]] = {}
+        for gpu in gpus:
+            gpus_by_id.setdefault((gpu.vendor_id, gpu.product_id), []).append(gpu)
+
+        devices = sorted(
+            (
+                GpuDevice(
+                    model=GPU_MODEL_NAMES.get(pci_id, same_id[0].product_name),
+                    vendor=(
+                        normalize_manufacturer(same_id[0].vendor_name)
+                        if same_id[0].vendor_name
+                        else None
+                    ),
+                    count=len(same_id),
+                )
+                for pci_id, same_id in gpus_by_id.items()
+            ),
+            key=lambda device: device.model or "",
+        )
+        models = [device.model for device in devices if device.model]
+        vendors = sorted({device.vendor.value for device in devices if device.vendor})
+
         return GPU(
             gpu=True,
             gpu_count=len(gpus),
-            gpu_model=GPU_MODEL_NAMES.get(
-                (gpus[0].vendor_id, gpus[0].product_id), gpus[0].product_name
-            ),
-            gpu_vendor=normalize_manufacturer(gpus[0].vendor_name),
+            gpu_model=", ".join(models) or None,
+            gpu_vendor=", ".join(vendors) or None,
+            devices=devices,
         )
 
     @classmethod
