@@ -186,14 +186,28 @@ def extract_gpu(lshw: dict) -> dict:
         return parts[2] if len(parts) >= 4 else device.get("handle", "")
 
     # H100 and similar GPUs expose multiple PCIe functions per physical device;
-    # count by unique bus number to get the physical GPU count.
-    unique_buses = {_pci_bus(d) for d in gpu_devices}
-    first = gpu_devices[0]
+    # keep one function per unique bus number to get the physical GPUs.
+    physical_gpus = {}
+    for d in gpu_devices:
+        physical_gpus.setdefault(_pci_bus(d), d)
+
+    # GPUs with the same vendor and product share one entry, sorted by model.
+    counts = {}
+    for d in physical_gpus.values():
+        key = (d.get("product") or None, _vendor(d.get("vendor", "")) or None)
+        counts[key] = counts.get(key, 0) + 1
+    devices = [
+        {k: v for k, v in {"model": model, "vendor": vendor, "count": count}.items() if v is not None}
+        for (model, vendor), count in sorted(counts.items(), key=lambda item: item[0][0] or "")
+    ]
+    models = [d["model"] for d in devices if "model" in d]
+    vendors = sorted({d["vendor"] for d in devices if "vendor" in d})
     return {
         "gpu": True,
-        "gpu_count": len(unique_buses),
-        "gpu_model": first.get("product") or None,
-        "gpu_vendor": _vendor(first.get("vendor", "")) or None,
+        "gpu_count": len(physical_gpus),
+        "gpu_model": ", ".join(models) or None,
+        "gpu_vendor": ", ".join(vendors) or None,
+        "devices": devices,
     }
 
 

@@ -31,6 +31,163 @@ class ReferenceRepoNode(base.BaseTestCase):
         self.assertEqual(1, gpus_model.gpu_count)
         self.assertEqual("TU102GL [Quadro RTX 6000/8000]", gpus_model.gpu_model)
         self.assertEqual("NVIDIA", gpus_model.gpu_vendor)
+        self.assertEqual(
+            [
+                reference_repo.GpuDevice(
+                    model="TU102GL [Quadro RTX 6000/8000]", vendor="NVIDIA", count=1
+                )
+            ],
+            gpus_model.devices,
+        )
+
+    def test_find_gpus_mixed_models(self):
+        """One V100 and one P100, as on c11-14 (tacc). The V100 comes first on the bus."""
+        pci_list = [
+            inspector.pci.PciDevice.model_validate(p)
+            for p in [
+                {
+                    "bus": "0000:04:00.0",
+                    "class": "030200",
+                    "product_id": "1db4",
+                    "revision": "a1",
+                    "vendor_id": "10de",
+                },
+                {
+                    "bus": "0000:82:00.0",
+                    "class": "030200",
+                    "product_id": "15f8",
+                    "revision": "a1",
+                    "vendor_id": "10de",
+                },
+            ]
+        ]
+        gpus_model = reference_repo.Node.find_gpu_from_pci(pci_list)
+
+        self.assertTrue(gpus_model.gpu)
+        self.assertEqual(2, gpus_model.gpu_count)
+        self.assertEqual(
+            "GP100GL [Tesla P100 PCIe 16GB], GV100GL [Tesla V100 PCIe 16GB]",
+            gpus_model.gpu_model,
+        )
+        self.assertEqual("NVIDIA", gpus_model.gpu_vendor)
+        self.assertEqual(
+            [
+                reference_repo.GpuDevice(
+                    model="GP100GL [Tesla P100 PCIe 16GB]", vendor="NVIDIA", count=1
+                ),
+                reference_repo.GpuDevice(
+                    model="GV100GL [Tesla V100 PCIe 16GB]", vendor="NVIDIA", count=1
+                ),
+            ],
+            gpus_model.devices,
+        )
+
+    def test_find_gpus_groups_same_model(self):
+        """Four A100s and a Matrox BMC display share one devices entry."""
+        pci_list = [
+            inspector.pci.PciDevice.model_validate(
+                {
+                    "bus": bus,
+                    "class": "030200",
+                    "product_id": "20b5",
+                    "revision": "a1",
+                    "vendor_id": "10de",
+                }
+            )
+            for bus in ["0000:17:00.0", "0000:31:00.0", "0000:b1:00.0", "0000:ca:00.0"]
+        ] + [
+            inspector.pci.PciDevice.model_validate(
+                {
+                    "bus": "0000:03:00.0",
+                    "class": "030000",
+                    "product_id": "0536",
+                    "revision": "04",
+                    "vendor_id": "102b",
+                }
+            )
+        ]
+        gpus_model = reference_repo.Node.find_gpu_from_pci(pci_list)
+
+        self.assertEqual(4, gpus_model.gpu_count)
+        self.assertEqual("GA100 [A100 PCIe 80GB]", gpus_model.gpu_model)
+        self.assertEqual("NVIDIA", gpus_model.gpu_vendor)
+        self.assertEqual(
+            [
+                reference_repo.GpuDevice(
+                    model="GA100 [A100 PCIe 80GB]", vendor="NVIDIA", count=4
+                )
+            ],
+            gpus_model.devices,
+        )
+
+    def test_find_gpus_mixed_vendors(self):
+        """Each vendor appears once in gpu_vendor, sorted."""
+        pci_list = [
+            inspector.pci.PciDevice.model_validate(p)
+            for p in [
+                {
+                    "bus": "0000:04:00.0",
+                    "class": "030200",
+                    "product_id": "1db4",
+                    "revision": "a1",
+                    "vendor_id": "10de",
+                },
+                {
+                    "bus": "0000:82:00.0",
+                    "class": "038000",
+                    "product_id": "738c",
+                    "revision": "01",
+                    "vendor_id": "1002",
+                },
+            ]
+        ]
+        gpus_model = reference_repo.Node.find_gpu_from_pci(pci_list)
+
+        self.assertEqual("AMD, NVIDIA", gpus_model.gpu_vendor)
+        self.assertEqual(
+            "Arcturus GL-XL [Instinct MI100], GV100GL [Tesla V100 PCIe 16GB]",
+            gpus_model.gpu_model,
+        )
+
+    def test_gpu_reference_repo_json(self):
+        """The GPU block as write_reference_repo dumps it."""
+        gpu = reference_repo.GPU(
+            gpu=True,
+            gpu_count=2,
+            gpu_model="GP100GL [Tesla P100 PCIe 16GB], GV100GL [Tesla V100 PCIe 16GB]",
+            gpu_vendor="NVIDIA",
+            devices=[
+                reference_repo.GpuDevice(
+                    model="GP100GL [Tesla P100 PCIe 16GB]", vendor="NVIDIA", count=1
+                ),
+                reference_repo.GpuDevice(model=None, vendor="NVIDIA", count=1),
+            ],
+        )
+        self.assertEqual(
+            {
+                "gpu": True,
+                "gpu_count": 2,
+                "gpu_model": "GP100GL [Tesla P100 PCIe 16GB], GV100GL [Tesla V100 PCIe 16GB]",
+                "gpu_vendor": "NVIDIA",
+                "devices": [
+                    {"model": "GP100GL [Tesla P100 PCIe 16GB]", "vendor": "NVIDIA", "count": 1},
+                    {"vendor": "NVIDIA", "count": 1},
+                ],
+            },
+            gpu.model_dump(mode="json", exclude_none=True, exclude_unset=True),
+        )
+
+    def test_validates_gpu_without_devices(self):
+        """Data written before devices existed still validates."""
+        gpu = reference_repo.GPU.model_validate(
+            {
+                "gpu": True,
+                "gpu_count": 2,
+                "gpu_model": "GV100GL [Tesla V100 PCIe 16GB]",
+                "gpu_vendor": "NVIDIA",
+            }
+        )
+        self.assertIsNone(gpu.devices)
 
     def test_find_gpus_excludes_matrox_bmc(self):
         """Matrox BMC display devices copied verbatim from c01-22 and c02-01 (tacc)."""
